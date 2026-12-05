@@ -10,16 +10,16 @@ AI-ready 车载总线自动化测试平台（CAN / CAN-FD / LIN / UDS / Restbus�
 
 ## 安装（Windows 目标运行环境）
 
-要求 Python 3.10+、与 Python 位数一致的 `preset_rs.dll` 及对应厂商驱动。
+要求 Python 3.10+（64 位）。`preset_rs.dll` 与 Toomoss 64 位运行时依赖（`USB2XXX.dll`、`libusb-1.0.dll`）已内置随包分发；Vector / PCAN / TSMaster 等其他硬件后端按需动态加载系统已安装的厂商驱动。
 
-**推荐方式：在台架机上用 `uv tool` 全局安装一次**（之后任何业务目录都不需要建 `.venv`、`pyproject.toml` 或复制 DLL）：
+**推荐方式：在台架机上用 `uv tool` 全局安装一次**（之后任何业务目录都不需要建 `.venv`、`pyproject.toml`，也不需要手动配 `PRESET_RS_DLL`）：
 
 ```powershell
 # 从本仓库目录全局安装 openbustest / obt 命令（--editable 便于随时拉代码更新）
 uv tool install --editable D:\src\openbustest
 
-# 配置一次驱动 DLL 路径（所有测试目录共用）
-setx PRESET_RS_DLL "D:\drivers\preset_rs.dll"
+# 或直接安装打包好的 wheel（已内置 preset_rs.dll）
+uv tool install openbustest-0.1.0-py3-none-any.whl
 
 # 检查驱动与台架配置
 obt info --bench examples/bench.example.yaml
@@ -27,12 +27,11 @@ obt info --bench examples/bench.example.yaml
 
 若是在当前仓库做框架开发，直接 `uv sync` + `uv run obt ...` 即可。
 
-DLL 默认搜索顺序（`preset_rs.dll` / `SecKey.dll`）：
-1. 环境变量 `PRESET_RS_DLL` / `SEC_KEY_DLL`
-2. 项目根目录
-3. 当前工作目录
-4. `src/openbustest/` 包目录
-5. Windows `PATH`
+`preset_rs.dll` 默认搜索顺序（如需临时覆盖，设置环境变量 `PRESET_RS_DLL` 即可）：
+1. 环境变量 `PRESET_RS_DLL`
+2. 当前工作目录
+3. 内置包目录 `openbustest/driver/bin/preset_rs.dll`（随 `.whl` 自动安装）
+4. `openbustest/driver/`、`openbustest/`、仓库根目录及 Windows `PATH`
 
 ## 快速上手
 

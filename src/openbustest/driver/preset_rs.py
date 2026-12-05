@@ -755,10 +755,11 @@ def _candidate_paths():
     repo_root = os.path.abspath(os.path.join(here, "..", "..", ".."))
     sibling_repo = os.path.abspath(os.path.join(repo_root, "..", "preset_rs"))
     candidates = [
-        os.path.join(repo_root, name),
         os.path.join(os.getcwd(), name),
-        os.path.join(pkg_root, name),
+        os.path.join(here, "bin", name),
         os.path.join(here, name),
+        os.path.join(pkg_root, name),
+        os.path.join(repo_root, name),
         os.path.join(sibling_repo, "dist", _platform_dist_subdir(), name),
         os.path.join(sibling_repo, "target", "release", name),
         name,

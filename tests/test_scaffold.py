@@ -104,3 +104,16 @@ def test_cli_new_and_interactive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert cfg2.hardware.backend == "toomoss"
     assert cfg2.ecus["mirror"].protocol == "lin"
     assert cfg2.ecus["mirror"].nad == 0x05
+
+
+def test_bundled_preset_rs_dll_in_search_paths(monkeypatch: pytest.MonkeyPatch) -> None:
+    from openbustest.driver import preset_rs as pr
+
+    monkeypatch.delenv("PRESET_RS_DLL", raising=False)
+    monkeypatch.setattr(pr, "_lib_name", lambda: "preset_rs.dll")
+    paths = pr._candidate_paths()
+    bin_dir = (Path(pr.__file__).resolve().parent / "bin").resolve()
+    expected = bin_dir / "preset_rs.dll"
+    assert any(Path(p).resolve() == expected for p in paths if Path(p).is_absolute())
+    for dll_name in ("preset_rs.dll", "USB2XXX.dll", "libusb-1.0.dll"):
+        assert (bin_dir / dll_name).is_file()
