@@ -15,8 +15,8 @@ AI-ready 车载总线自动化测试平台（CAN / CAN-FD / LIN / UDS / Restbus�
 **推荐方式：在已安装 `uv` 的台架机上一行全局安装**（之后任何业务目录都不需要建 `.venv`、`pyproject.toml`，也不需要手动配 `PRESET_RS_DLL`）：
 
 ```powershell
-# 一行安装（通过 GitHub Pages PEP 503 索引自动拉取最新 Release wheel，内置 3 个 64 位 DLL）
-uv tool install --extra-index-url https://lovewonyoung.github.io/openbustest/simple/ openbustest
+# 一行安装（通过 https://obt.wonyoung.top/simple/ 自动拉取最新 Release wheel，内置 3 个 64 位 DLL）
+uv tool install --extra-index-url https://obt.wonyoung.top/simple/ openbustest
 
 # 后续一键检查并升级（或在 `obt tui` 中输入 `/update`）
 obt update

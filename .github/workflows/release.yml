@@ -88,21 +88,26 @@ jobs:
               --generate-notes
           fi
 
-      - name: Generate GitHub Pages PEP 503 index and version.json
+      - name: Generate GitHub Pages PEP 503 index, mirrored wheels, and version.json
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PAGES_BASE: https://obt.wonyoung.top
+          CUSTOM_DOMAIN: obt.wonyoung.top
         run: |
           gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --paginate --slurp > releases.json
           python3 - <<'PY'
+          import hashlib
           import html
           import json
           import os
           import re
           from pathlib import Path
+          from urllib.request import Request, urlopen
 
           repo = os.environ["GITHUB_REPOSITORY"]
-          owner, repo_name = repo.split("/", 1)
-          pages_base = f"https://{owner.lower()}.github.io/{repo_name}"
+          token = os.environ.get("GH_TOKEN", "")
+          pages_base = os.environ["PAGES_BASE"].rstrip("/")
+          custom_domain = os.environ.get("CUSTOM_DOMAIN", "").strip()
           index_url = f"{pages_base}/simple/"
 
           pages_raw = json.loads(Path("releases.json").read_text(encoding="utf-8"))
@@ -120,7 +125,32 @@ jobs:
                   return (0,)
               return tuple(int(x) for x in m.group(1).split("."))
 
-          links: list[tuple[tuple[int, ...], str, str, str]] = []
+          site = Path("_site")
+          simple_pkg = site / "simple" / "openbustest"
+          wheels_dir = site / "wheels"
+          simple_pkg.mkdir(parents=True, exist_ok=True)
+          wheels_dir.mkdir(parents=True, exist_ok=True)
+          (site / ".nojekyll").write_text("", encoding="utf-8")
+          if custom_domain:
+              (site / "CNAME").write_text(f"{custom_domain}\n", encoding="utf-8")
+
+          def download_asset(url: str, dest: Path) -> str:
+              headers = {"User-Agent": "openbustest-release-workflow"}
+              if token:
+                  headers["Authorization"] = f"Bearer {token}"
+              req = Request(url, headers=headers)
+              h = hashlib.sha256()
+              with urlopen(req, timeout=60) as resp, dest.open("wb") as out:
+                  while True:
+                      chunk = resp.read(65536)
+                      if not chunk:
+                          break
+                      h.update(chunk)
+                      out.write(chunk)
+              return h.hexdigest()
+
+          links: list[tuple[tuple[int, ...], str, str]] = []
+          seen_names: set[str] = set()
           latest_release = None
           latest_ver_tuple: tuple[int, ...] = (-1,)
 
@@ -135,17 +165,17 @@ jobs:
               for asset in rel.get("assets") or []:
                   name = str(asset.get("name") or "")
                   url = str(asset.get("browser_download_url") or "")
-                  if not name or not url:
+                  if not name or not url or name in seen_names:
                       continue
                   if not (name.endswith(".whl") or name.endswith(".tar.gz")):
                       continue
-                  digest = str(asset.get("digest") or "").strip()
-                  href = url
-                  if digest.startswith("sha256:"):
-                      href = f"{url}#sha256={digest.split(':', 1)[1]}"
-                  links.append((parse_ver(ver), name, href, url))
+                  seen_names.add(name)
+                  sha256 = download_asset(url, wheels_dir / name)
+                  rel_href = f"../../wheels/{name}#sha256={sha256}"
+                  cdn_url = f"{pages_base}/wheels/{name}"
+                  links.append((parse_ver(ver), name, rel_href))
                   if name.endswith(".whl"):
-                      rel_wheels.append({"name": name, "url": url})
+                      rel_wheels.append({"name": name, "url": cdn_url, "sha256": sha256})
 
               if rel_wheels and not is_prerelease:
                   vt = parse_ver(ver)
@@ -162,11 +192,6 @@ jobs:
 
           links.sort(key=lambda item: (item[0], item[1]))
 
-          site = Path("_site")
-          simple_pkg = site / "simple" / "openbustest"
-          simple_pkg.mkdir(parents=True, exist_ok=True)
-          (site / ".nojekyll").write_text("", encoding="utf-8")
-
           (site / "simple" / "index.html").write_text(
               "<!DOCTYPE html>\n"
               "<html><head><meta charset=\"utf-8\"><title>Simple Index</title></head>\n"
@@ -178,7 +203,7 @@ jobs:
 
           anchors = "\n".join(
               f'  <a href="{html.escape(href, quote=True)}" data-requires-python="&gt;=3.10">{html.escape(name)}</a><br/>'
-              for _, name, href, _ in links
+              for _, name, href in links
           )
           (simple_pkg / "index.html").write_text(
               "<!DOCTYPE html>\n"
@@ -218,7 +243,7 @@ jobs:
               "</body></html>\n",
               encoding="utf-8",
           )
-          print(f"Generated PEP 503 index with {len(links)} assets; latest={version_payload['latest_version']}")
+          print(f"Generated PEP 503 index with {len(links)} mirrored assets at {pages_base}; latest={version_payload['latest_version']}")
           PY
 
       - name: Upload Pages artifact

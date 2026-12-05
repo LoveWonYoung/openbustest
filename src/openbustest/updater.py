@@ -14,7 +14,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 PACKAGE_NAME = "openbustest"
-DEFAULT_PAGES_BASE = "https://lovewonyoung.github.io/openbustest"
+DEFAULT_PAGES_BASE = "https://obt.wonyoung.top"
 DEFAULT_INDEX_URL = f"{DEFAULT_PAGES_BASE}/simple/"
 DEFAULT_VERSION_URL = f"{DEFAULT_PAGES_BASE}/version.json"
 
