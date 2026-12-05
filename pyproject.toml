@@ -1,0 +1,27 @@
+[project]
+name = "openbustest"
+version = "0.1.0"
+description = "AI-ready automotive bus automation testing platform (CAN/CAN-FD/LIN/UDS) powered by preset_rs"
+readme = "README.md"
+authors = [
+    { name = "LoveWonYoung", email = "168514731+LoveWonYoung@users.noreply.github.com" }
+]
+requires-python = ">=3.10"
+dependencies = [
+    "pytest>=8.0.0,<10",
+    "pyyaml>=6.0.0,<7",
+    "cantools>=39.0.0,<42",
+    "ldfparser>=0.25.0,<0.26",
+    "textual>=8.2.8",
+]
+
+[project.scripts]
+openbustest = "openbustest.cli:main"
+obt = "openbustest.cli:main"
+
+[project.entry-points.pytest11]
+openbustest = "openbustest.runner.plugin"
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14.0"]
+build-backend = "uv_build"

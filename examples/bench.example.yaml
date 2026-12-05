@@ -1,0 +1,44 @@
+name: bcm_bench
+
+hardware:
+  backend: toomoss      # auto | toomoss | pcan | tsmaster | vector
+  toomoss_model: 504    # 403 | 504 | 505
+
+channels:
+  body_can:
+    type: can
+    channel: 0
+    fd: true
+    brs: true
+    nominal_bitrate: 500000
+    data_bitrate: 2000000
+    dbc: ./body.dbc
+    restbus:
+      - message: VCU_PowerCmd
+        period_ms: 50
+        signals:
+          VCU_PowerMode: 0
+
+  door_lin:
+    type: lin
+    channel: 0
+    baudrate: 19200
+    master: true
+    protocol: "2.1"
+    power: 12v
+    ldf: ./door.ldf
+
+ecus:
+  bcm:
+    channel: body_can
+    physical_id: 0x720
+    response_id: 0x728
+    functional_id: 0x7DF
+    p2_timeout_ms: 1000
+    p2_star_timeout_ms: 5000
+    seckey_dll: ./SecKey.dll
+    tester_present_ms: 2000
+
+  door_fl:
+    channel: door_lin
+    nad: 0x12
