@@ -21,6 +21,7 @@ from textual.containers import Vertical
 from textual.widgets import Input, OptionList, RichLog, Static
 from textual.widgets.option_list import Option
 
+from openbustest import __version__
 from openbustest.db import load_database
 from openbustest.driver import preset_rs as pr
 from openbustest.runtime.bench import BenchConfig, parse_int
@@ -31,6 +32,7 @@ from openbustest.scaffold import (
     ScaffoldOptions,
     scaffold_project,
 )
+from openbustest.updater import check_for_update, perform_update, resolve_index_url
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,7 @@ COMMANDS: list[SlashCommand] = [
     SlashCommand("/evidence", "/evidence [case]", "Show failure summary or decoded bus slice"),
     SlashCommand("/report", "/report [run_id]", "Open CANoe-style HTML report in browser"),
     SlashCommand("/probe", "/probe <ecu> <hex_pdu>", "Send one-shot UDS probe request", needs_args=True),
+    SlashCommand("/update", "/update [--check|--force]", "Check for and install OpenBusTest updates via uv"),
     SlashCommand("/clear", "/clear", "Clear terminal output"),
     SlashCommand("/help", "/help", "Show all slash commands"),
     SlashCommand("/quit", "/quit", "Exit OpenBusTest"),
@@ -149,7 +152,7 @@ class OpenBusTestTUI(App[None]):
         stream = self.query_one("#stream", RichLog)
         stream.write(
             Panel.fit(
-                "[bold cyan]OpenBusTest[/bold cyan]  [dim]v0.1.0[/dim]\n"
+                f"[bold cyan]OpenBusTest[/bold cyan]  [dim]v{__version__}[/dim]\n"
                 "[dim]AI-ready automotive bus automation testing platform (preset_rs ABI v12 + pytest)[/dim]\n"
                 "Type [bold yellow]/[/bold yellow] to browse commands, or [bold yellow]/help[/bold yellow] to list all.",
                 border_style="cyan",
@@ -335,6 +338,7 @@ class OpenBusTestTUI(App[None]):
             "/report": self._cmd_report,
             "/run": self._cmd_run,
             "/probe": self._cmd_probe,
+            "/update": self._cmd_update,
         }
         fn = handlers.get(cmd)
         if fn is None:
@@ -637,6 +641,69 @@ class OpenBusTestTUI(App[None]):
             stream.write(f"[red]{proc.stderr.rstrip()}[/red]")
         status = "[bold green]PASSED[/bold green]" if proc.returncode == 0 else f"[bold red]FAILED (exit {proc.returncode})[/bold red]"
         stream.write(f"Run finished: {status}")
+
+    def _cmd_update(self, args: list[str]) -> None:
+        stream = self.query_one("#stream", RichLog)
+
+        class _SilentParser(argparse.ArgumentParser):
+            def error(self, message: str) -> None:
+                raise ValueError(message)
+
+        parser = _SilentParser(prog="/update", add_help=False)
+        parser.add_argument("--check", action="store_true")
+        parser.add_argument("--force", action="store_true")
+        parser.add_argument("--index-url", default=None)
+        parser.add_argument("--version-url", default=None)
+        ns = parser.parse_args(args)
+
+        info = None
+        if not (ns.force and not ns.check):
+            try:
+                info = check_for_update(version_url=ns.version_url, index_url=ns.index_url)
+            except RuntimeError as exc:
+                if not ns.force:
+                    stream.write(f"[red]{exc}[/red]")
+                    return
+                stream.write(f"[yellow]Warning:[/yellow] {exc} (continuing with --force)")
+
+        if ns.check:
+            assert info is not None
+            badge = "[bold yellow]Update available[/bold yellow]" if info.update_available else "[green]Up to date[/green]"
+            stream.write(
+                f"Current: [bold]v{info.current_version}[/bold]  •  "
+                f"Latest: [bold]v{info.latest_version}[/bold]  ({badge})"
+            )
+            stream.write(f"[dim]Index: {info.index_url}[/dim]")
+            if info.update_available:
+                stream.write("[dim]Run /update to install the latest release.[/dim]")
+            return
+
+        if info is not None and not info.update_available and not ns.force:
+            stream.write(
+                f"[green]OpenBusTest is already up to date[/green] (v{info.current_version}). "
+                f"[dim]Use /update --force to reinstall.[/dim]"
+            )
+            return
+
+        target_index = resolve_index_url(ns.index_url or (info.index_url if info else None))
+        if info is not None:
+            stream.write(f"Updating [bold]v{info.current_version}[/bold] -> [bold green]v{info.latest_version}[/bold green] ...")
+        else:
+            stream.write(f"Reinstalling OpenBusTest from [dim]{target_index}[/dim] ...")
+
+        res = perform_update(index_url=target_index)
+        if res.detached:
+            stream.write(f"[yellow]{res.message}[/yellow]")
+            self.exit()
+            return
+        if res.stdout:
+            stream.write(res.stdout.rstrip())
+        if res.stderr:
+            stream.write(f"[red]{res.stderr.rstrip()}[/red]")
+        if res.updated:
+            stream.write("[bold green]Updated successfully![/bold green] [dim]Restart `obt tui` to use the new version.[/dim]")
+        else:
+            stream.write(f"[bold red]{res.message}[/bold red]")
 
     def _cmd_probe(self, args: list[str]) -> None:
         stream = self.query_one("#stream", RichLog)

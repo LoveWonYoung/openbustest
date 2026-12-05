@@ -19,8 +19,9 @@ This repository is **OpenBusTest**, an AI-ready automotive bus automation testin
   - `plugin.py`: `pytest11` plugin registering `--bench`, `--obt-runs-dir`, and fixtures (`bench`, `can`, `lin`, `uds`, `step`).
   - `report.py`: Standalone CANoe-style HTML report renderer.
 - `src/openbustest/scaffold.py`: ECU test directory generator (`obt new` / TUI `/new`) creating `bench.yaml`, `db/`, `test_smoke.py`, `AGENTS.md`, and `.gitignore`.
-- `src/openbustest/cli.py`: `openbustest` (`obt`) CLI (`new`, `info`, `db search/msg`, `run`, `evidence`, `probe uds`, `tui`).
-- `src/openbustest/tui.py`: Minimalist single-input `/` slash-command Textual TUI (`openbustest tui`, including `/new`).
+- `src/openbustest/updater.py`: Self-updater querying GitHub Pages `version.json` / PEP 503 index (`obt update` / TUI `/update`, with detached Windows console replacement).
+- `src/openbustest/cli.py`: `openbustest` (`obt`) CLI (`new`, `info`, `db search/msg`, `run`, `evidence`, `probe uds`, `update`, `tui`).
+- `src/openbustest/tui.py`: Minimalist single-input `/` slash-command Textual TUI (`openbustest tui`, including `/new` and `/update`).
 
 ## Project & Test Suite Layout
 

@@ -1,0 +1,238 @@
+name: Release & Publish Index
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Setup Python
+        run: uv python install 3.11
+
+      - name: Verify tag matches pyproject.toml version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          python3 - <<'PY'
+          import os, tomllib
+          from pathlib import Path
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          expected = tag.removeprefix("v")
+          data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+          actual = data["project"]["version"]
+          if actual != expected:
+              raise SystemExit(
+                  f"Tag {tag!r} does not match pyproject.toml version {actual!r}. "
+                  f"Update pyproject.toml before tagging."
+              )
+          print(f"Verified version match: {actual}")
+          PY
+
+      - name: Run tests and build wheel
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          uv sync
+          uv run python -m pytest tests/
+          uv run python -m compileall -q src tests
+          rm -rf dist
+          uv build
+          uv run python - <<'PY'
+          import glob, zipfile
+
+          wheels = glob.glob("dist/*.whl")
+          assert len(wheels) == 1, f"Expected 1 wheel, found {wheels}"
+          with zipfile.ZipFile(wheels[0]) as zf:
+              names = set(zf.namelist())
+          required = {
+              "openbustest/driver/bin/preset_rs.dll",
+              "openbustest/driver/bin/USB2XXX.dll",
+              "openbustest/driver/bin/libusb-1.0.dll",
+          }
+          missing = required - names
+          assert not missing, f"Missing bundled DLLs in wheel: {missing}"
+          print("Verified wheel contents:", wheels[0])
+          PY
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.whl dist/*.tar.gz --clobber
+          else
+            gh release create "$TAG" dist/*.whl dist/*.tar.gz \
+              --title "OpenBusTest $TAG" \
+              --generate-notes
+          fi
+
+      - name: Generate GitHub Pages PEP 503 index and version.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --paginate --slurp > releases.json
+          python3 - <<'PY'
+          import html
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          owner, repo_name = repo.split("/", 1)
+          pages_base = f"https://{owner.lower()}.github.io/{repo_name}"
+          index_url = f"{pages_base}/simple/"
+
+          pages_raw = json.loads(Path("releases.json").read_text(encoding="utf-8"))
+          releases = []
+          for page in pages_raw:
+              if isinstance(page, list):
+                  releases.extend(page)
+              elif isinstance(page, dict):
+                  releases.append(page)
+
+          def parse_ver(v: str) -> tuple[int, ...]:
+              clean = v.strip().lstrip("vV")
+              m = re.match(r"^(\d+(?:\.\d+)*)", clean)
+              if not m:
+                  return (0,)
+              return tuple(int(x) for x in m.group(1).split("."))
+
+          links: list[tuple[tuple[int, ...], str, str, str]] = []
+          latest_release = None
+          latest_ver_tuple: tuple[int, ...] = (-1,)
+
+          for rel in releases:
+              if rel.get("draft"):
+                  continue
+              tag = str(rel.get("tag_name") or "").strip()
+              ver = tag.lstrip("vV")
+              is_prerelease = bool(rel.get("prerelease"))
+              rel_wheels: list[dict[str, str]] = []
+
+              for asset in rel.get("assets") or []:
+                  name = str(asset.get("name") or "")
+                  url = str(asset.get("browser_download_url") or "")
+                  if not name or not url:
+                      continue
+                  if not (name.endswith(".whl") or name.endswith(".tar.gz")):
+                      continue
+                  digest = str(asset.get("digest") or "").strip()
+                  href = url
+                  if digest.startswith("sha256:"):
+                      href = f"{url}#sha256={digest.split(':', 1)[1]}"
+                  links.append((parse_ver(ver), name, href, url))
+                  if name.endswith(".whl"):
+                      rel_wheels.append({"name": name, "url": url})
+
+              if rel_wheels and not is_prerelease:
+                  vt = parse_ver(ver)
+                  if vt > latest_ver_tuple:
+                      latest_ver_tuple = vt
+                      latest_release = {
+                          "latest_version": ver,
+                          "tag": tag,
+                          "release_url": str(rel.get("html_url") or ""),
+                          "published_at": str(rel.get("published_at") or ""),
+                          "index_url": index_url,
+                          "wheels": rel_wheels,
+                      }
+
+          links.sort(key=lambda item: (item[0], item[1]))
+
+          site = Path("_site")
+          simple_pkg = site / "simple" / "openbustest"
+          simple_pkg.mkdir(parents=True, exist_ok=True)
+          (site / ".nojekyll").write_text("", encoding="utf-8")
+
+          (site / "simple" / "index.html").write_text(
+              "<!DOCTYPE html>\n"
+              "<html><head><meta charset=\"utf-8\"><title>Simple Index</title></head>\n"
+              "<body>\n"
+              "  <a href=\"openbustest/\">openbustest</a><br/>\n"
+              "</body></html>\n",
+              encoding="utf-8",
+          )
+
+          anchors = "\n".join(
+              f'  <a href="{html.escape(href, quote=True)}" data-requires-python="&gt;=3.10">{html.escape(name)}</a><br/>'
+              for _, name, href, _ in links
+          )
+          (simple_pkg / "index.html").write_text(
+              "<!DOCTYPE html>\n"
+              "<html><head><meta charset=\"utf-8\"><title>Links for openbustest</title></head>\n"
+              "<body>\n"
+              "  <h1>Links for openbustest</h1>\n"
+              f"{anchors}\n"
+              "</body></html>\n",
+              encoding="utf-8",
+          )
+
+          version_payload = latest_release or {
+              "latest_version": "0.0.0",
+              "tag": "",
+              "release_url": f"https://github.com/{repo}/releases",
+              "published_at": "",
+              "index_url": index_url,
+              "wheels": [],
+          }
+          (site / "version.json").write_text(
+              json.dumps(version_payload, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+
+          latest_ver_str = html.escape(str(version_payload["latest_version"]))
+          (site / "index.html").write_text(
+              "<!DOCTYPE html>\n"
+              "<html><head><meta charset=\"utf-8\"><title>OpenBusTest Package Index</title>"
+              "<style>body{font-family:system-ui,sans-serif;max-width:760px;margin:48px auto;padding:0 20px;line-height:1.6}"
+              "pre{background:#111827;color:#f3f4f6;padding:14px 16px;border-radius:8px;overflow-x:auto}</style></head>\n"
+              "<body>\n"
+              f"  <h1>OpenBusTest (latest: v{latest_ver_str})</h1>\n"
+              "  <p>Install globally with <code>uv</code> (includes bundled Windows 64-bit <code>preset_rs.dll</code> &amp; Toomoss DLLs):</p>\n"
+              f"  <pre>uv tool install --extra-index-url {html.escape(index_url)} openbustest</pre>\n"
+              "  <p>Update anytime via <code>obt update</code> or <code>/update</code> in TUI.</p>\n"
+              "  <p><a href=\"simple/\">PEP 503 Simple Index</a> &middot; <a href=\"version.json\">version.json</a></p>\n"
+              "</body></html>\n",
+              encoding="utf-8",
+          )
+          print(f"Generated PEP 503 index with {len(links)} assets; latest={version_payload['latest_version']}")
+          PY
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy-pages:
+    needs: build-and-release
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

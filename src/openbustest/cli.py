@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from openbustest import __version__
 from openbustest.db import load_database
 from openbustest.driver import preset_rs as pr
 from openbustest.runtime.bench import BenchConfig, parse_int
@@ -21,6 +22,7 @@ from openbustest.scaffold import (
     ScaffoldOptions,
     scaffold_project,
 )
+from openbustest.updater import check_for_update, perform_update, resolve_index_url
 
 
 def _default_bench_path(explicit: str | None) -> Path | None:
@@ -332,6 +334,68 @@ def _cmd_new(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_update(args: argparse.Namespace) -> int:
+    info = None
+    if not (args.force and not args.check):
+        try:
+            info = check_for_update(version_url=args.version_url, index_url=args.index_url)
+        except RuntimeError as exc:
+            if not args.force:
+                print(f"Error: {exc}", file=sys.stderr)
+                return 1
+            print(f"Warning: {exc} (continuing because --force was set)", file=sys.stderr)
+
+    if args.check:
+        assert info is not None
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "current_version": info.current_version,
+                        "latest_version": info.latest_version,
+                        "update_available": info.update_available,
+                        "index_url": info.index_url,
+                        "release_url": info.release_url,
+                        "published_at": info.published_at,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 0
+        print(f"Current : v{info.current_version}")
+        print(f"Latest  : v{info.latest_version}")
+        print(f"Index   : {info.index_url}")
+        if info.update_available:
+            print("Status  : update available — run `obt update` to install")
+        else:
+            print("Status  : already up to date")
+        return 0
+
+    if info is not None and not info.update_available and not args.force:
+        print(f"OpenBusTest is already up to date (v{info.current_version}). Use --force to reinstall.")
+        return 0
+
+    target_index = resolve_index_url(args.index_url or (info.index_url if info else None))
+    if info is not None:
+        print(f"Updating OpenBusTest: v{info.current_version} -> v{info.latest_version}")
+    else:
+        print(f"Reinstalling OpenBusTest from {target_index}")
+
+    try:
+        res = perform_update(index_url=target_index)
+    except RuntimeError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if res.stdout:
+        print(res.stdout.rstrip())
+    if res.stderr:
+        print(res.stderr.rstrip(), file=sys.stderr)
+    print(res.message)
+    return 0 if res.updated else (res.returncode or 1)
+
+
 def _cmd_tui(args: argparse.Namespace) -> int:
     from openbustest.tui import launch_tui
 
@@ -344,6 +408,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="openbustest",
         description="OpenBusTest: AI-ready automotive bus automation testing platform.",
     )
+    parser.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_info = sub.add_parser("info", help="Show preset_rs driver status and bench.yaml topology")
@@ -407,6 +472,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_new.add_argument("-i", "--interactive", action="store_true", help="Prompt interactively for bench settings")
     p_new.add_argument("--force", action="store_true", help="Overwrite existing scaffold files")
     p_new.set_defaults(func=_cmd_new)
+
+    p_update = sub.add_parser("update", help="Check for and install the latest OpenBusTest release via uv")
+    p_update.add_argument("--check", action="store_true", help="Only check remote version without installing")
+    p_update.add_argument("--force", action="store_true", help="Force reinstall even if already on latest version")
+    p_update.add_argument("--index-url", default=None, help="Override PEP 503 package index URL")
+    p_update.add_argument("--version-url", default=None, help="Override remote version.json URL")
+    p_update.add_argument("--json", action="store_true", help="Output JSON (used with --check)")
+    p_update.set_defaults(func=_cmd_update)
 
     p_tui = sub.add_parser("tui", help="Launch interactive terminal dashboard for runs, evidence, and bench")
     p_tui.add_argument("--runs-dir", default="runs", help="Directory containing run outputs")

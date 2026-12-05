@@ -12,18 +12,21 @@ AI-ready 车载总线自动化测试平台（CAN / CAN-FD / LIN / UDS / Restbus�
 
 要求 Python 3.10+（64 位）。`preset_rs.dll` 与 Toomoss 64 位运行时依赖（`USB2XXX.dll`、`libusb-1.0.dll`）已内置随包分发；Vector / PCAN / TSMaster 等其他硬件后端按需动态加载系统已安装的厂商驱动。
 
-**推荐方式：在台架机上用 `uv tool` 全局安装一次**（之后任何业务目录都不需要建 `.venv`、`pyproject.toml`，也不需要手动配 `PRESET_RS_DLL`）：
+**推荐方式：在已安装 `uv` 的台架机上一行全局安装**（之后任何业务目录都不需要建 `.venv`、`pyproject.toml`，也不需要手动配 `PRESET_RS_DLL`）：
 
 ```powershell
-# 从本仓库目录全局安装 openbustest / obt 命令（--editable 便于随时拉代码更新）
+# 一行安装（通过 GitHub Pages PEP 503 索引自动拉取最新 Release wheel，内置 3 个 64 位 DLL）
+uv tool install --extra-index-url https://lovewonyoung.github.io/openbustest/simple/ openbustest
+
+# 后续一键检查并升级（或在 `obt tui` 中输入 `/update`）
+obt update
+obt update --check
+
+# 如需从本地源码目录开发安装（--editable 便于随时改代码生效）
 uv tool install --editable D:\src\openbustest
-
-# 或直接安装打包好的 wheel（已内置 preset_rs.dll）
-uv tool install openbustest-0.1.0-py3-none-any.whl
-
-# 检查驱动与台架配置
-obt info --bench examples/bench.example.yaml
 ```
+
+> **发版说明（维护者）**：在 GitHub 仓库 `Settings -> Pages -> Source` 选择 **GitHub Actions** 后，每次更新 `pyproject.toml` 中的 `version` 并推送 tag（`git tag v0.1.1 && git push origin v0.1.1`），`.github/workflows/release.yml` 会自动跑测试、构建内置 DLL 的 `.whl`、发布 GitHub Release，并刷新 GitHub Pages 静态索引与 `version.json`。
 
 若是在当前仓库做框架开发，直接 `uv sync` + `uv run obt ...` 即可。
 
