@@ -13,8 +13,14 @@ import pytest
 
 from openbustest.db import load_database
 from openbustest.driver import preset_rs as pr
-from openbustest.runtime.bench import BenchConfig
+from openbustest.runtime.bench import BenchConfig, parse_int
 from openbustest.runtime.session import Bench
+from openbustest.scaffold import (
+    VALID_BACKENDS,
+    VALID_BUS_TYPES,
+    ScaffoldOptions,
+    scaffold_project,
+)
 
 
 def _default_bench_path(explicit: str | None) -> Path | None:
@@ -264,6 +270,68 @@ def _cmd_probe_uds(args: argparse.Namespace) -> int:
         return 0 if resp.ok else 1
 
 
+def _prompt_with_default(label: str, default: str) -> str:
+    raw = input(f"{label} [{default}]: ").strip()
+    return raw if raw else default
+
+
+def _cmd_new(args: argparse.Namespace) -> int:
+    target = Path(args.path).expanduser()
+    backend = args.backend
+    bus = args.bus
+    ecu = args.ecu
+    req_id = args.req_id
+    resp_id = args.resp_id
+    func_id = args.func_id
+    nad = args.nad
+
+    if args.interactive:
+        print("OpenBusTest interactive project setup (press Enter to keep defaults):")
+        backend = _prompt_with_default(f"Hardware backend ({'/'.join(VALID_BACKENDS[:-1])})", backend)
+        bus = _prompt_with_default(f"Bus type ({'/'.join(VALID_BUS_TYPES)})", bus)
+        ecu = _prompt_with_default("Primary ECU name", ecu)
+        if bus.strip().lower() == "lin":
+            nad = _prompt_with_default("ECU LIN NAD (hex)", nad)
+        else:
+            req_id = _prompt_with_default("UDS physical request ID (hex)", req_id)
+            resp_id = _prompt_with_default("UDS response ID (hex)", resp_id)
+
+    try:
+        res = scaffold_project(
+            ScaffoldOptions(
+                target_dir=target,
+                name=args.name,
+                backend=backend,
+                bus=bus,
+                ecu=ecu,
+                physical_id=parse_int(req_id),
+                response_id=parse_int(resp_id),
+                functional_id=parse_int(func_id),
+                nad=parse_int(nad),
+                dbc=args.dbc,
+                ldf=args.ldf,
+                force=args.force,
+            )
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"Initialized OpenBusTest project in {res.root}")
+    for path in res.created:
+        print(f"  + {path.relative_to(res.root).as_posix()}")
+    for path in res.skipped:
+        print(f"  = {path.relative_to(res.root).as_posix()} (exists, skipped; use --force to overwrite)")
+
+    print("\nNext steps:")
+    if res.root != Path.cwd().resolve():
+        print(f"  cd {args.path}")
+    print("  1. Put your .dbc / .ldf in db/ and update bench.yaml")
+    print("  2. obt info")
+    print("  3. obt run   (or `obt tui` for interactive slash commands)")
+    return 0
+
+
 def _cmd_tui(args: argparse.Namespace) -> int:
     from openbustest.tui import launch_tui
 
@@ -323,6 +391,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_probe_uds.add_argument("--bench", default=None)
     p_probe_uds.add_argument("--functional", action="store_true")
     p_probe_uds.set_defaults(func=_cmd_probe_uds)
+
+    p_new = sub.add_parser("new", help="Scaffold a ready-to-run ECU test directory (bench.yaml, test_smoke.py, AGENTS.md)")
+    p_new.add_argument("path", nargs="?", default=".", help="Target directory (default: current directory)")
+    p_new.add_argument("--name", default=None, help="Bench name (default: directory name)")
+    p_new.add_argument("--backend", default="auto", choices=VALID_BACKENDS, help="Hardware backend (default: auto)")
+    p_new.add_argument("--bus", default="canfd", choices=VALID_BUS_TYPES, help="Primary bus template (default: canfd)")
+    p_new.add_argument("--ecu", default="ecu", help="Primary ECU name in bench.yaml (default: ecu)")
+    p_new.add_argument("--req-id", default="0x7E0", help="UDS physical request CAN ID (default: 0x7E0)")
+    p_new.add_argument("--resp-id", default="0x7E8", help="UDS response CAN ID (default: 0x7E8)")
+    p_new.add_argument("--func-id", default="0x7DF", help="UDS functional CAN ID (default: 0x7DF)")
+    p_new.add_argument("--nad", default="0x01", help="LIN UDS NAD (default: 0x01)")
+    p_new.add_argument("--dbc", default=None, help="Optional DBC path for bench.yaml")
+    p_new.add_argument("--ldf", default=None, help="Optional LDF path for bench.yaml")
+    p_new.add_argument("-i", "--interactive", action="store_true", help="Prompt interactively for bench settings")
+    p_new.add_argument("--force", action="store_true", help="Overwrite existing scaffold files")
+    p_new.set_defaults(func=_cmd_new)
 
     p_tui = sub.add_parser("tui", help="Launch interactive terminal dashboard for runs, evidence, and bench")
     p_tui.add_argument("--runs-dir", default="runs", help="Directory containing run outputs")

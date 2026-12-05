@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import argparse
 import json
 from pathlib import Path
 import shlex
@@ -22,8 +23,14 @@ from textual.widgets.option_list import Option
 
 from openbustest.db import load_database
 from openbustest.driver import preset_rs as pr
-from openbustest.runtime.bench import BenchConfig
+from openbustest.runtime.bench import BenchConfig, parse_int
 from openbustest.runtime.session import Bench
+from openbustest.scaffold import (
+    VALID_BACKENDS,
+    VALID_BUS_TYPES,
+    ScaffoldOptions,
+    scaffold_project,
+)
 
 
 @dataclass(frozen=True)
@@ -35,6 +42,7 @@ class SlashCommand:
 
 
 COMMANDS: list[SlashCommand] = [
+    SlashCommand("/new", "/new [dir] [opts]", "Create a starter ECU test project (bench.yaml + smoke test)"),
     SlashCommand("/info", "/info", "Show preset_rs driver & bench.yaml topology"),
     SlashCommand("/bench", "/bench <path>", "Switch active bench.yaml configuration", needs_args=True),
     SlashCommand("/db", "/db <keyword>", "Search messages & signals in DBC/LDF", needs_args=True),
@@ -313,6 +321,7 @@ class OpenBusTestTUI(App[None]):
         args = parts[1:]
 
         handlers = {
+            "/new": self._cmd_new,
             "/help": self._cmd_help,
             "/clear": self._cmd_clear,
             "/quit": self._cmd_quit,
@@ -350,6 +359,58 @@ class OpenBusTestTUI(App[None]):
 
     def _cmd_quit(self, _args: list[str]) -> None:
         self.exit()
+
+    def _cmd_new(self, args: list[str]) -> None:
+        stream = self.query_one("#stream", RichLog)
+
+        class _SilentParser(argparse.ArgumentParser):
+            def error(self, message: str) -> None:
+                raise ValueError(message)
+
+        parser = _SilentParser(prog="/new", add_help=False)
+        parser.add_argument("path", nargs="?", default=".")
+        parser.add_argument("--name", default=None)
+        parser.add_argument("--backend", default="auto", choices=VALID_BACKENDS)
+        parser.add_argument("--bus", default="canfd", choices=VALID_BUS_TYPES)
+        parser.add_argument("--ecu", default="ecu")
+        parser.add_argument("--req-id", default="0x7E0")
+        parser.add_argument("--resp-id", default="0x7E8")
+        parser.add_argument("--func-id", default="0x7DF")
+        parser.add_argument("--nad", default="0x01")
+        parser.add_argument("--dbc", default=None)
+        parser.add_argument("--ldf", default=None)
+        parser.add_argument("--force", action="store_true")
+
+        ns = parser.parse_args(args)
+        res = scaffold_project(
+            ScaffoldOptions(
+                target_dir=Path(ns.path),
+                name=ns.name,
+                backend=ns.backend,
+                bus=ns.bus,
+                ecu=ns.ecu,
+                physical_id=parse_int(ns.req_id),
+                response_id=parse_int(ns.resp_id),
+                functional_id=parse_int(ns.func_id),
+                nad=parse_int(ns.nad),
+                dbc=ns.dbc,
+                ldf=ns.ldf,
+                force=ns.force,
+            )
+        )
+
+        self.bench_path = res.bench_path
+        self.runs_dir = res.root / "runs"
+
+        stream.write(f"[green]Initialized project[/green] in [bold]{res.root}[/bold]")
+        for path in res.created:
+            stream.write(f"  [green]+[/green] {path.relative_to(res.root).as_posix()}")
+        for path in res.skipped:
+            stream.write(f"  [yellow]=[/yellow] {path.relative_to(res.root).as_posix()} [dim](exists, skipped)[/dim]")
+        stream.write(
+            f"[dim]Active bench switched to {res.bench_path}. "
+            f"Drop your .dbc/.ldf into db/, then try /info or /run.[/dim]"
+        )
 
     def _cmd_bench(self, args: list[str]) -> None:
         stream = self.query_one("#stream", RichLog)
@@ -568,7 +629,8 @@ class OpenBusTestTUI(App[None]):
             cmd.extend(["--bench", str(self.bench_path)])
         cmd.extend(args)
         stream.write(f"[dim]$ {' '.join(cmd)}[/dim]")
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        run_cwd = self.bench_path.parent if (not args and self.bench_path and self.bench_path.is_file()) else None
+        proc = subprocess.run(cmd, capture_output=True, text=True, cwd=run_cwd)
         if proc.stdout:
             stream.write(proc.stdout.rstrip())
         if proc.stderr:

@@ -125,3 +125,30 @@ def test_slash_commands_runs_evidence_db_and_clear(tmp_path: Path) -> None:
             assert inp.value == "/clear"
 
     asyncio.run(_run())
+
+
+def test_slash_new_creates_project_and_activates_bench(tmp_path: Path) -> None:
+    target = tmp_path / "new_ecu_proj"
+
+    async def _run() -> None:
+        app = OpenBusTestTUI(runs_dir=tmp_path / "initial_runs")
+        async with app.run_test(size=(120, 36)) as pilot:
+            await pilot.pause()
+            inp = app.query_one("#cmd-input", Input)
+            inp.value = f"/new {target} --backend toomoss --ecu bcm --req-id 0x720 --resp-id 0x728"
+            await pilot.press("enter")
+            await pilot.pause()
+
+            assert (target / "bench.yaml").is_file()
+            assert (target / "test_smoke.py").is_file()
+            assert (target / "AGENTS.md").is_file()
+            assert app.bench_path == (target / "bench.yaml").resolve()
+            assert app.runs_dir == (target / "runs").resolve()
+
+            # Follow-up /info should immediately read the newly created bench
+            inp.value = "/info"
+            await pilot.press("enter")
+            await pilot.pause()
+            assert inp.value == ""
+
+    asyncio.run(_run())

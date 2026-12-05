@@ -18,8 +18,9 @@ This repository is **OpenBusTest**, an AI-ready automotive bus automation testin
   - `evidence.py`: `RunRecorder`, `StepHelper`, failure bus-frame slicing (`evidence/*.json`), `summary.json`, and automatic HTML report generation.
   - `plugin.py`: `pytest11` plugin registering `--bench`, `--obt-runs-dir`, and fixtures (`bench`, `can`, `lin`, `uds`, `step`).
   - `report.py`: Standalone CANoe-style HTML report renderer.
-- `src/openbustest/cli.py`: `openbustest` (`obt`) CLI (`info`, `db search/msg`, `run`, `evidence`, `probe uds`, `tui`).
-- `src/openbustest/tui.py`: Minimalist single-input `/` slash-command Textual TUI (`openbustest tui`).
+- `src/openbustest/scaffold.py`: ECU test directory generator (`obt new` / TUI `/new`) creating `bench.yaml`, `db/`, `test_smoke.py`, `AGENTS.md`, and `.gitignore`.
+- `src/openbustest/cli.py`: `openbustest` (`obt`) CLI (`new`, `info`, `db search/msg`, `run`, `evidence`, `probe uds`, `tui`).
+- `src/openbustest/tui.py`: Minimalist single-input `/` slash-command Textual TUI (`openbustest tui`, including `/new`).
 
 ## Project & Test Suite Layout
 

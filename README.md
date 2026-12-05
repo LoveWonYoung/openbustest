@@ -36,11 +36,25 @@ DLL 默认搜索顺序（`preset_rs.dll` / `SecKey.dll`）：
 
 ## 快速上手
 
-### 1. 定义台架 `bench.yaml`
+### 1. 一键初始化测试目录（`obt new` / TUI `/new`）
+
+在任意空目录或新目录运行：
+
+```powershell
+# 创建新的 ECU 测试目录（含 bench.yaml、db/、test_smoke.py、AGENTS.md、.gitignore）
+obt new bcm_test --backend toomoss --bus canfd --ecu bcm --req-id 0x720 --resp-id 0x728
+
+# 或使用交互式问答向导（一路回车即可用默认值）
+obt new bcm_test -i
+```
+
+在 `obt tui` 中也可以直接输入 `/new bcm_test --backend toomoss`，创建完成后会自动加载新生成的 `bench.yaml`。
+
+### 2. 定义台架 `bench.yaml`
 
 见 [examples/bench.example.yaml](examples/bench.example.yaml)。一次配置硬件后端、CAN/LIN 通道、DBC/LDF 路径、Restbus 周期帧、ECU 诊断地址与 `SecKey.dll`。
 
-### 2. 编写 `pytest` 测试用例
+### 3. 编写 `pytest` 测试用例
 
 ```python
 def test_ign_on_and_read_vin(can, uds, step):
@@ -57,7 +71,7 @@ def test_ign_on_and_read_vin(can, uds, step):
 
 多通道/多 ECU 台架可通过 `bench` fixture 按名获取：`bench.can("body_can")`、`bench.lin("door_lin")`、`bench.uds("bcm")`。
 
-### 3. 运行与排障（CLI）
+### 4. 运行与排障（CLI）
 
 ```powershell
 # 查看台架与驱动状态
